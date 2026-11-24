@@ -168,11 +168,17 @@
   (c/write-fd 1 s (count s))
   nil)
 
+(defonce ^:private mouse-enabled? (atom true))
+
 (defn start!
-  "Put the terminal into raw, keypad, mouse-reporting mode and return the stdscr
-  pointer. Locale is set first: without a UTF-8 ctype, ncursesw renders every
-  multibyte glyph as a question mark."
-  []
+  "Put the terminal into raw and keypad mode and return the stdscr pointer.
+  Mouse reporting is on by default; opts may turn it off (:mouse? false) so the
+  terminal keeps its native drag-select and clipboard shortcuts. Locale is set
+  first: without a UTF-8 ctype, ncursesw renders every multibyte glyph as a
+  question mark."
+  ([] (start! {:mouse? true}))
+  ([{:keys [mouse?] :or {mouse? true}}]
+   (reset! mouse-enabled? mouse?)
   (when-not (tty?)
     (throw (ex-info "glimmer-tui: stdout is not a terminal, cannot start a UI"
                     {:fd 1})))
@@ -206,9 +212,12 @@
     ;; path this backend exists to avoid. The reporting modes are turned on below
     ;; and the raw reports decoded in glimmer-tui.core instead.
     (emit! paste-mode-on)
-    (emit! mouse-mode-on)
+    ;; Turn mouse reporting on only when enabled. When disabled, still emit the
+    ;; off sequence so a previous app's leftover reporting is cleared and the
+    ;; terminal keeps its native selection and clipboard shortcuts.
+    (emit! (if mouse? mouse-mode-on mouse-mode-off))
     (c/flushinp)
-    win))
+    win)))
 
 (defn stop!
   "Hand the terminal back. Safe to call twice, which matters because the event
@@ -219,7 +228,7 @@
     (c/endwin)
     ;; after endwin, so they land on a terminal ncurses has already flushed and
     ;; handed back rather than in the middle of its teardown
-    (emit! mouse-mode-off)
+    (when @mouse-enabled? (emit! mouse-mode-off))
     (emit! paste-mode-off))
   nil)
 
