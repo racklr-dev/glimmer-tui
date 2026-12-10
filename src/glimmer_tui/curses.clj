@@ -20,6 +20,7 @@
   (:require [glimmer-tui.color :as color]
             [glimmer-tui.ffi :as c]
             [glimmer-tui.terminal :as term]
+            [glimmer-tui.screen :as scr]
             [jolt.ffi :as ffi]))
 
 (defn- attrs-of
@@ -59,11 +60,23 @@
                      :profile (color/profile colors)
                      ;; terminfo reports pairs too; 0 or ERR means "assume the
                      ;; classic 64" rather than refusing to allocate any.
-                     :max-pairs (let [p (c/tigetnum "pairs")] (if (pos? p) p 64))})]
+                     :max-pairs (let [p (c/tigetnum "pairs")] (if (pos? p) p 64))})
+        ;; The frame lane: a buffer-screen shadow of every write, so the composed
+        ;; frame can be read back (screen/lines, text-at, style-at). Selection
+        ;; reads it on a real terminal, where nothing else keeps the frame text;
+        ;; wide clusters and clipping follow buffer-screen's own rules.
+        lane (atom {:size nil :screen nil})
+        lane! (fn [size f]
+                (when (not= size (:size @lane))
+                  (let [bs (scr/buffer-screen (first size) (second size))]
+                    (swap! lane (fn [st] {:size size :screen bs}))))
+                (f (:screen @lane)))]
     {:size (fn [] [(c/getmaxx win) (c/getmaxy win)])
-     :clear! (fn [] (c/werase win) nil)
+     :clear! (fn [] (c/werase win) (lane! [(c/getmaxx win) (c/getmaxy win)] scr/clear!) nil)
      :put!
      (fn [x y s style]
+       ;; The lane takes the write on its own geometry (buffer-screen clips).
+       (lane! [(c/getmaxx win) (c/getmaxy win)] #(scr/put! % x y s style))
        ;; ncurses clips writes to the window, but a negative origin is a
        ;; programming error rather than a clip, so guard it here.
        (when (and (>= y 0) (>= x 0) (< y (c/getmaxy win)) (< x (c/getmaxx win)))
@@ -96,6 +109,18 @@
          (c/wmove win py px)
          (c/curs-set (if visible? 1 0)))
        nil)
+     ;; The state the in-memory readers (screen/text-at, style-at, lines) deref.
+     ;; With a lane up it is the lane's own state, so those readers see the frame
+     ;; the terminal shows; until the first write there is no lane and the screen's
+     ;; own (pair bookkeeping) stands in, which holds no cells.
+     ;; The in-memory readers (screen/text-at, style-at) deref ::state and expect
+     ;; the buffer-screen's own state; the lane IS a buffer-screen, so its state
+     ;; stands in until the first write builds it, and the fallback state (pair
+     ;; bookkeeping, no cells) answers reads before then.
+     ;; The key is screen.clj's ::state (glimmer-tui.screen/state), not this
+     ;; namespace's: the in-memory readers look that exact keyword up.
+     :glimmer-tui.screen/state (fn [] (some-> @lane :screen :glimmer-tui.screen/state))
+     :lines (fn [] (when-let [l (:screen @lane)] (scr/lines l)))
      :present! (fn []
                  (c/wnoutrefresh win)
                  ;; CSI ? 2026 brackets the physical update: on a terminal that

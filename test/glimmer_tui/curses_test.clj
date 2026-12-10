@@ -111,3 +111,53 @@
           "stop! leaves the alternate screen")
       (is (< (i :endwin) (i [:emit term/alt-screen-off]))
           "after endwin, on the terminal ncurses has flushed and handed back"))))
+
+(deftest the-ncurses-screen-keeps-a-frame-lane
+  ;; The shadow lane: every write lands in a buffer-screen too, so the composed
+  ;; frame can be read back on a real terminal — selection (glimmer-tui.selection)
+  ;; reads screen/lines, and a copy reads what the screen shows. The bindings
+  ;; are stubbed into no-ops: the lane is checked, not the glass.
+  (let [win 7
+        stub (constantly 0)]
+    (with-redefs [c/has-colors  (constantly false)
+                  c/tigetnum    (constantly 0)
+                  c/getmaxx     (constantly 10)
+                  c/getmaxy     (constantly 3)
+                  c/werase      stub
+                  c/wattrset    stub
+                  c/mvwaddnstr  stub]
+      (let [scr (curses/ncurses-screen win)]
+        (scr/clear! scr)
+        (scr/put! scr 0 0 "hi" {:fg :white})
+        (scr/put! scr 3 1 "ab" nil)
+        (is (= ["hi" "   ab" ""] (scr/lines scr)))
+        (is (= "hi" (scr/text-at scr 0 0 2)))
+        (is (= {:fg :white} (scr/style-at scr 0 0))
+            "the lane keeps the style too")
+        (scr/put! scr 9 9 "x" nil)
+        (is (= ["hi" "   ab" ""] (scr/lines scr))
+            "a write past the window clips, as ncurses clips it")
+        (scr/put! scr 0 2 "\uD83D\uDC4Dx" nil)
+        (is (= "\uD83D\uDC4Dx" (scr/text-at scr 0 2 3))
+            "a wide glyph owns its cell and blanks the next")))))
+
+(deftest the-frame-lane-follows-a-resize
+  (let [win 7
+        rows (atom 3)
+        stub (constantly 0)]
+    (with-redefs [c/has-colors  (constantly false)
+                  c/tigetnum    (constantly 0)
+                  c/getmaxx     (constantly 4)
+                  c/getmaxy     (fn [_] @rows)
+                  c/werase      stub
+                  c/wattrset    stub
+                  c/mvwaddnstr  stub]
+      (let [scr (curses/ncurses-screen win)]
+        (scr/clear! scr)
+        (scr/put! scr 0 0 "ab" nil)
+        (is (= ["ab" "" ""] (scr/lines scr)))
+        (reset! rows 4)
+        (scr/clear! scr)
+        (scr/put! scr 0 3 "cd" nil)
+        (is (= ["" "" "" "cd"] (scr/lines scr))
+            "clear! at the new geometry rebuilds the lane")))))

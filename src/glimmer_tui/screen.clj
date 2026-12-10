@@ -27,6 +27,13 @@
 ;; arithmetic stays honest, and filtered out when a row is read back as text.
 (def ^:private wide-tail ::tail)
 
+(defn- state-of
+  "The cell grid's atom. The in-memory screen's ::state is the atom itself; a
+  terminal screen's ::state is a thunk resolving to its frame lane's atom."
+  [scr]
+  (let [st (::state scr)]
+    (if (fn? st) (st) st)))
+
 (defn size [scr] ((:size scr)))
 (defn clear! [scr] ((:clear! scr)))
 (defn put! [scr x y s style] ((:put! scr) x y s style))
@@ -120,28 +127,37 @@
   placeholder cell that follows a wide glyph is dropped, so the string reads the
   way the terminal looks."
   [scr]
-  (let [cells (:cells @(::state scr))]
-    (mapv (fn [row]
-            (-> (apply str (remove #(= % wide-tail) row))
-                (str/replace #"\s+$" "")))
-          cells)))
+  (if-let [f (:lines scr)]
+    (f)
+    (let [cells (:cells @(state-of scr))]
+      (mapv (fn [row]
+              (-> (apply str (remove #(= % wide-tail) row))
+                  (str/replace #"\s+$" "")))
+            cells))))
 
 (defn text-at
   "`n` cells of row `y` starting at column `x`, as a string. Handy for asserting
-  on one widget without depending on the rest of the frame."
+  on one widget without depending on the rest of the frame. The cell grid is
+  read through ::state, which follows a terminal screen's frame lane, so the
+  column arithmetic keeps cell coordinates and a wide glyph's placeholder
+  drops out of the text."
   [scr x y n]
-  (let [row (get (:cells @(::state scr)) y)]
-    (apply str (remove #(= % wide-tail) (subvec row (max 0 x) (min (count row) (+ x n)))))))
+  (let [row (get (:cells @(state-of scr)) y)
+        lo (max 0 (min x (count row)))
+        hi (min (count row) (+ lo n))]
+    (apply str (remove #(= % wide-tail) (subvec row lo hi)))))
 
 (defn style-at
-  "The style map a cell was painted with, or nil."
+  "The style map a cell was painted with, or nil. A screen with a frame lane
+  (a terminal screen) keeps styles in its lane; the in-memory buffer keeps
+  them in its own state."
   [scr x y]
-  (get (:styles @(::state scr)) [y x]))
+  (get (:styles @(state-of scr)) [y x]))
 
 (defn cursor
   "[x y] where the cursor was placed, or nil when hidden."
-  [scr] (:cursor @(::state scr)))
+  [scr] (:cursor @(state-of scr)))
 
 (defn frames
   "How many times the screen has been presented — a repaint counter for tests."
-  [scr] (:frames @(::state scr)))
+  [scr] (:frames @(state-of scr)))

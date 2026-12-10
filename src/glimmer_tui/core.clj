@@ -293,6 +293,17 @@
   "The laid-out snapshot of the last painted frame."
   [] (:tree @app))
 
+(defn frame-lines
+  "The last painted frame as one string per row, right-trimmed — what the
+  screen shows. The in-memory screen reads its cells; a terminal screen reads
+  the frame lane its writes were mirrored into (glimmer-tui.curses). The
+  pointer-selection state machine (glimmer-tui.selection) reads this: a copy
+  reads what the screen shows, by construction."
+  []
+  (when-let [screen (:screen @app)]
+    (or (some-> screen :lines)
+        (scr/lines screen))))
+
 ;; --- input -------------------------------------------------------------------
 (defn- focused-widget []
   (let [{:keys [root focus-id]} @app]
