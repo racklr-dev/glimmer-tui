@@ -301,8 +301,7 @@
   reads what the screen shows, by construction."
   []
   (when-let [screen (:screen @app)]
-    (or (some-> screen :lines)
-        (scr/lines screen))))
+    (scr/lines screen)))
 
 ;; --- input -------------------------------------------------------------------
 (defn- focused-widget []

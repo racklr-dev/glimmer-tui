@@ -835,3 +835,14 @@ one character per byte, so nothing typed is swallowed"
           _ (session app)]
       (tui/press! ENTER)
       (is (= :first @pressed)))))
+
+(deftest frame-lines-calls-the-screens-lines-thunk
+  ;; A terminal screen (glimmer-tui.curses) carries :lines as a thunk reading the
+  ;; frame lane; frame-lines must call it. Handing pointer-selection the fn
+  ;; itself made it (count fn) and crashed the click - buffer screens have no
+  ;; :lines and fell through to scr/lines, so the headless suite never saw it.
+  (let [root (w/node :window {})
+        lines ["alpha" "beta gamma" ""]
+        screen {:lines (fn [] lines)}]
+    (tui/attach! root screen)
+    (is (= lines (tui/frame-lines)))))
