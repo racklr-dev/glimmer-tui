@@ -32,6 +32,7 @@
                      glimmer-tui.render-test
                      glimmer-tui.curses-test
                      glimmer-tui.terminal-test
+                     glimmer-tui.selection-test
                      glimmer-tui.app-test]]
     ;; A namespace that fails to load registers no tests, so run-tests alone
     ;; would report it as a clean run; count it as a failure.
