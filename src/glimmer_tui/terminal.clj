@@ -1,9 +1,10 @@
 ;; glimmer-tui.terminal — the terminal-protocol surface beyond ncurses:
-;; synchronized output (CSI ? 2026), clipboard write (OSC 52), desktop
-;; notifications (OSC 99 / 777 / 9) and best-effort capability detection via
-;; XTVERSION (CSI > 0 q). These sequences have no terminfo capability and no
-;; ncurses entry point, so they are written to fd 1 by hand, exactly like the
-;; bracketed-paste and mouse modes in glimmer-tui.curses.
+;; synchronized output (CSI ? 2026), alternate screen (CSI ? 1049), clipboard
+;; write (OSC 52), desktop notifications (OSC 99 / 777 / 9) and best-effort
+;; capability detection via XTVERSION (CSI > 0 q). These sequences have no
+;; terminfo capability and no ncurses entry point, so they are written to fd 1
+;; by hand, exactly like the bracketed-paste and mouse modes in
+;; glimmer-tui.curses.
 ;;
 ;; Two of the three are safe unconditionally: CSI ? 2026 h/l is an unknown
 ;; private mode on a terminal that lacks it and is ignored, and an OSC 52
@@ -27,6 +28,10 @@
 
 (def sync-on  (str esc "[?2026h"))     ; begin synchronized output
 (def sync-off (str esc "[?2026l"))     ; end synchronized output
+
+(def alt-screen-on  (str esc "[?1049h")) ; enter the alternate screen; the
+                                         ; terminal saves the main one first
+(def alt-screen-off (str esc "[?1049l")) ; leave it, restoring the saved screen
 
 ;; --- UTF-8 + base64 ----------------------------------------------------------
 (defn- utf8-bytes

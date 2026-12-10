@@ -56,3 +56,10 @@
 (deftest sync-markers
   (is (= (str esc "[?2026h") term/sync-on))
   (is (= (str esc "[?2026l") term/sync-off)))
+
+(deftest alt-screen-markers
+  (testing "entering saves the main screen and switches to the alternate"
+    (is (= (str esc "[?1049h") term/alt-screen-on)))
+  (testing "leaving restores the main screen the terminal saved"
+    (is (= (str esc "[?1049l") term/alt-screen-off))))
+

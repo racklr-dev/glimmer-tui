@@ -13,7 +13,8 @@
   (:require [clojure.test :refer [deftest is]]
             [glimmer-tui.curses :as curses]
             [glimmer-tui.ffi :as c]
-            [glimmer-tui.screen :as scr]))
+            [glimmer-tui.screen :as scr]
+            [glimmer-tui.terminal :as term]))
 
 (defn- cursor-call-log
   "Build an ncurses screen, run `f` against it, and return every leaveok / wmove
@@ -48,3 +49,65 @@
     (is (= [[:leaveok win 0] [:wmove win 0 0] [:curs-set 0]]
            (cursor-call-log #(scr/cursor! % nil nil false)))
         "never placed, hidden at the origin")))
+
+(deftest start--enters-the-alternate-screen-before-ncurses-clears-it
+  ;; start! writes the mode sequences through term/emit!; stubbing it logs the
+  ;; exact byte stream, and stubbing initscr markers the order against the
+  ;; ncurses calls. The alternate screen must be entered BEFORE initscr:
+  ;; initscr clears the screen it lands on, and clearing the main screen would
+  ;; blank the operator's shell instead of saving it.
+  (let [log (atom [])
+        note (fn [x] (fn [& _] (swap! log conj x) nil))]
+    (with-redefs [curses/tty?         (constantly true)
+                  curses/usable-term? (constantly true)
+                  curses/terminfo-ok? (constantly true)
+                  c/setlocale         (note :setlocale)
+                  c/initscr           (fn [] (swap! log conj :initscr) ::win)
+                  c/raw               (note :raw)
+                  c/noecho            (note :noecho)
+                  c/nonl              (note :nonl)
+                  c/keypad            (note :keypad)
+                  c/notimeout         (note :notimeout)
+                  c/curs-set          (note :curs-set)
+                  c/leaveok           (note :leaveok)
+                  c/has-colors        (constantly false)
+                  c/flushinp          (note :flushinp)
+                  term/emit!          (fn [s] (swap! log conj [:emit s]))
+                  term/detect!        (note :detect)]
+      (curses/start!))
+    (let [v (vec @log)
+          i (fn [x] (.indexOf v x))]
+      (is (some #{[:emit term/alt-screen-on]} v)
+          "start! enters the alternate screen")
+      (is (< (i [:emit term/alt-screen-on]) (i :initscr))
+          "before initscr, so the clear lands on the alternate screen"))))
+
+(deftest start--a-failure-after-entering-restores-the-main-screen
+  ;; run! calls start! outside its finally, so a throw between entering the
+  ;; alternate screen and returning the window would strand the operator on a
+  ;; blank screen with no way back. The takeover must hand it back itself.
+  (let [log (atom [])]
+    (with-redefs [curses/tty?         (constantly true)
+                  curses/usable-term? (constantly true)
+                  curses/terminfo-ok? (constantly true)
+                  c/setlocale         (fn [& _] nil)
+                  c/initscr           (fn [] (throw (ex-info "boom" {})))
+                  term/emit!          (fn [s] (swap! log conj s))]
+      (is (thrown? Exception (curses/start!)))
+      (is (= [term/alt-screen-on term/alt-screen-off] @log)
+          "entered, then handed back when the takeover failed"))))
+
+(deftest stop--restores-the-main-screen-after-ncurses-hands-it-back
+  (let [log (atom [])
+        note (fn [x] (fn [& _] (swap! log conj x) nil))]
+    (with-redefs [c/isendwin (constantly false)
+                  c/curs-set  (note :curs-set)
+                  c/endwin    (fn [] (swap! log conj :endwin) nil)
+                  term/emit!  (fn [s] (swap! log conj [:emit s]))]
+      (curses/stop!))
+    (let [v (vec @log)
+          i (fn [x] (.indexOf v x))]
+      (is (some #{[:emit term/alt-screen-off]} v)
+          "stop! leaves the alternate screen")
+      (is (< (i :endwin) (i [:emit term/alt-screen-off]))
+          "after endwin, on the terminal ncurses has flushed and handed back"))))

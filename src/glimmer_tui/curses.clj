@@ -199,27 +199,37 @@
   ;; locale is set from the environment on both platforms.
   (c/setlocale 0 "")
   (c/setlocale 6 "")
-  (let [win (c/initscr)]
-    (c/raw)                        ; keys as typed, and ctrl-c as a key (see ffi)
-    (c/noecho)                     ; the UI decides what appears, not the tty
-    (c/nonl)                       ; keep Return distinguishable from newline
-    (c/keypad win 1)               ; decode arrows, F-keys, KEY_RESIZE
-    (c/notimeout win 0)            ; use the escape-sequence timer for ESC
-    (c/curs-set 0)
-    (c/leaveok win 1)
-    (when (c/has-colors)
-      (c/start-color)
-      (c/use-default-colors))
-    ;; Mouse is NOT set up through ncurses: mousemask would make ncurses parse
-    ;; incoming reports itself and hand back KEY_MOUSE, which is the version-1
-    ;; path this backend exists to avoid. The reporting modes are turned on below
-    ;; and the raw reports decoded in glimmer-tui.core instead.
-    (emit! paste-mode-on)
-    (emit! mouse-mode-on)
-    ;; Best-effort XTVERSION probe for capability detection (notifications).
-    (term/detect! win)
-    (c/flushinp)
-    win))
+  ;; Enter the alternate screen BEFORE initscr: initscr clears the screen it
+  ;; lands on, and on the main screen that would blank the operator's shell
+  ;; instead of saving it. run! calls start! outside its finally, so a failure
+  ;; after this point must hand the main screen back itself — the operator is
+  ;; never stranded on a blank alternate screen with no way home.
+  (emit! term/alt-screen-on)
+  (try
+    (let [win (c/initscr)]
+      (c/raw)                      ; keys as typed, and ctrl-c as a key (see ffi)
+      (c/noecho)                   ; the UI decides what appears, not the tty
+      (c/nonl)                     ; keep Return distinguishable from newline
+      (c/keypad win 1)             ; decode arrows, F-keys, KEY_RESIZE
+      (c/notimeout win 0)          ; use the escape-sequence timer for ESC
+      (c/curs-set 0)
+      (c/leaveok win 1)
+      (when (c/has-colors)
+        (c/start-color)
+        (c/use-default-colors))
+      ;; Mouse is NOT set up through ncurses: mousemask would make ncurses parse
+      ;; incoming reports itself and hand back KEY_MOUSE, which is the version-1
+      ;; path this backend exists to avoid. The reporting modes are turned on
+      ;; below and the raw reports decoded in glimmer-tui.core instead.
+      (emit! paste-mode-on)
+      (emit! mouse-mode-on)
+      ;; Best-effort XTVERSION probe for capability detection (notifications).
+      (term/detect! win)
+      (c/flushinp)
+      win)
+    (catch :default t
+      (emit! term/alt-screen-off)
+      (throw t))))
 
 (defn stop!
   "Hand the terminal back. Safe to call twice, which matters because the event
@@ -231,7 +241,8 @@
     ;; after endwin, so they land on a terminal ncurses has already flushed and
     ;; handed back rather than in the middle of its teardown
     (emit! mouse-mode-off)
-    (emit! paste-mode-off))
+    (emit! paste-mode-off)
+    (emit! term/alt-screen-off))
   nil)
 
 (defn read-key
