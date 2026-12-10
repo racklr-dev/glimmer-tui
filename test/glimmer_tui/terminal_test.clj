@@ -63,3 +63,21 @@
   (testing "leaving restores the main screen the terminal saved"
     (is (= (str esc "[?1049l") term/alt-screen-off))))
 
+(deftest mouse-tracking-markers
+  (testing "off is the three modes reset, SGR first so the decoder stops cleanly"
+    (is (= (str esc "[?1006l" esc "[?1002l" esc "[?1000l")
+           term/mouse-tracking-off)))
+  (testing "on is buttons, drag, and SGR reporting"
+    (is (= (str esc "[?1000h" esc "[?1002h" esc "[?1006h")
+           term/mouse-tracking-on)))
+  (testing "the sequence chooser answers per mode, defaulting to off"
+    (is (= term/mouse-tracking-off (term/mouse-tracking-sequence :off)))
+    (is (= term/mouse-tracking-on (term/mouse-tracking-sequence :on)))
+    (is (= term/mouse-tracking-off (term/mouse-tracking-sequence :whatever)))))
+
+(deftest set-mouse-tracking-is-a-no-op-off-a-tty
+  ;; Headless: stdout is a pipe, so the fold writes nothing and returns nil.
+  ;; The sequence contract is tested above; here only that the toggle is safe.
+  (is (nil? (term/set-mouse-tracking! :off)))
+  (is (nil? (term/set-mouse-tracking! :on))))
+

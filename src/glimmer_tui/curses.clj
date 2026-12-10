@@ -193,8 +193,8 @@
 ;; so turning 1002 on costs nothing there.
 (def ^:private paste-mode-on "\u001b[?2004h")
 (def ^:private paste-mode-off "\u001b[?2004l")
-(def ^:private mouse-mode-on "\u001b[?1000h\u001b[?1002h\u001b[?1006h") ; buttons, drag, SGR
-(def ^:private mouse-mode-off "\u001b[?1006l\u001b[?1002l\u001b[?1000l")
+(def ^:private mouse-mode-on term/mouse-tracking-on) ; buttons, drag, SGR
+(def ^:private mouse-mode-off term/mouse-tracking-off)
 
 (defn- emit!
   "Write `s` straight to fd 1, around ncurses rather than through it. Delegates

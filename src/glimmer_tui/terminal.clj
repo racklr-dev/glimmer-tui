@@ -33,6 +33,21 @@
                                          ; terminal saves the main one first
 (def alt-screen-off (str esc "[?1049l")) ; leave it, restoring the saved screen
 
+;; Mouse reporting is a terminal decoder mode, not an ncurses window mode, so
+;; it can be folded at runtime by emitting these straight to the tty: off lets
+;; the terminal's own drag-select and copy take over (the escape hatch for a
+;; terminal whose mouse reporting fights native selection), on resumes reports.
+(def mouse-tracking-on
+  (str esc "[?1000h" esc "[?1002h" esc "[?1006h")) ; buttons, drag, SGR
+(def mouse-tracking-off
+  (str esc "[?1006l" esc "[?1002l" esc "[?1000l")) ; the same three, off
+
+(defn mouse-tracking-sequence
+  "The escape sequence that folds mouse reporting to `mode` (:on or :off);
+  anything but :on folds it off." 
+  [mode]
+  (if (= :on mode) mouse-tracking-on mouse-tracking-off))
+
 ;; --- UTF-8 + base64 ----------------------------------------------------------
 (defn- utf8-bytes
   "String -> seq of unsigned byte ints (RFC 3629). jolt strings are code-point
@@ -91,6 +106,16 @@
   its UTF-8 byte length — write(2) counts bytes, not characters."
   [s]
   (c/write-fd 1 s (count (utf8-bytes s)))
+  nil)
+
+(defn set-mouse-tracking!
+  "Fold mouse reporting on or off at runtime. `mode` is :on or :off (anything
+  else folds off). Emitted straight to fd 1 around ncurses — mouse reporting is
+  a terminal decoder mode, not an ncurses window mode, so ncurses need not know.
+  A no-op off a tty, where there is no terminal to fold."
+  [mode]
+  (when (pos? (c/isatty 1))
+    (emit! (mouse-tracking-sequence mode)))
   nil)
 
 ;; --- capability detection ----------------------------------------------------
