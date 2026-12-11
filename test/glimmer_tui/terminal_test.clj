@@ -81,3 +81,43 @@
   (is (nil? (term/set-mouse-tracking! :off)))
   (is (nil? (term/set-mouse-tracking! :on))))
 
+
+(deftest title-sequence-is-osc-0-with-st
+  (testing "the payload is terminated by ST, the tmux-friendly canonical form"
+    (let [s (term/title-sequence "faraday: thinking")]
+      (is (str/starts-with? s (str esc "]0;")))
+      (is (= st (subs s (- (count s) 2))))
+      (is (= "faraday: thinking"
+             (subs s (count (str esc "]0;")) (- (count s) 2))))))
+  (testing "BEL is not used as the terminator"
+    (is (not (str/ends-with? (term/title-sequence "t") (str "t" bel))))))
+
+(deftest title-sequence-sanitizes-the-payload
+  (testing "control bytes cannot close the sequence early"
+    ;; the dirge hazard: a tool name smuggling BEL/ESC would end the OSC and
+    ;; leave the remainder to be decoded as further escape sequences
+    (is (= (str esc "]0;evil[31m" st)
+           (term/title-sequence (str "evil" (char 7) (char 27) "[31m"))))
+    (is (= (str esc "]0;oknope" st)
+           (term/title-sequence (str "ok" (char 10) "nope")))))
+  (testing "U+009C (the single-character ST) is dropped too"
+    (is (= (str esc "]0;t" st)
+           (term/title-sequence (str "t" (char 156))))))
+  (testing "an all-control title degrades to the empty title, not a crash"
+    (is (= (str esc "]0;" st) (term/title-sequence (str (char 7) (char 27))))))
+  (testing "a nil title is the empty title"
+    (is (= (str esc "]0;" st) (term/title-sequence nil))))
+  (testing "long titles are clipped to title-limit"
+    (is (= term/title-limit
+           (count (subs (term/title-sequence (apply str (repeat 200 "x")))
+                        (count (str esc "]0;"))
+                        (- (count (term/title-sequence (apply str (repeat 200 "x")))) 2)))))))
+
+(deftest reset-title-sequence-releases-the-title
+  (is (= (str esc "]0;" st) (term/reset-title-sequence))))
+
+(deftest set-title-is-a-no-op-off-a-tty
+  ;; Headless: stdout is a pipe, so nothing is written and both return nil. The
+  ;; sequence contract is tested above; here only that the emitters are safe.
+  (is (nil? (term/set-title! "faraday: thinking")))
+  (is (nil? (term/reset-title!))))

@@ -234,3 +234,59 @@
    (when (pos? (c/isatty 1))
      (emit! (notify-sequence (get (capabilities) :notify :osc9) title body)))
    nil))
+
+;; --- window / tab title (OSC 0) ---------------------------------------------
+;; The title a terminal shows in its tab strip and window title bar, so a long
+;; running job is identifiable from across the desktop rather than by squinting
+;; at whichever pane happens to be focused. OSC 0 sets the icon name and the
+;; title together, which is the form every terminal honours; OSC 1/2 refine
+;; them but are not universal.
+;;
+;; ST (ESC + backslash) terminates the payload, not BEL: ST is the RFC 1605 /
+;; xterm-canonical form and is what tmux forwards without `allow-passthrough`.
+
+(def title-limit
+  "How many characters a tab title keeps. The tab strip is a glance, not a
+  transcript, and an over-long title pushes the rest of the strip off-screen."
+  64)
+
+(defn- sanitize-title
+  "A title made safe to carry in an OSC-0 payload: control characters out - a
+  BEL or an ESC inside the payload would close the sequence early and the
+  remainder would then be read as further escape sequences - U+009C out (the
+  single-character ST, the same hazard), then clipped to title-limit."
+  [title]
+  (apply str (take title-limit
+                   (remove (fn [c] (let [i (int c)]
+                                     (or (< i 32) (= i 127) (= i 156))))
+                           (str (or title ""))))))
+
+(defn title-sequence
+  "The OSC-0 sequence that sets the terminal's tab and window title to `title`.
+  The title is sanitized (see sanitize-title), so a caller-supplied string - a
+  tool name, a path, anything - can never inject into the stream."
+  [title]
+  (str esc "]0;" (sanitize-title title) st))
+
+(defn reset-title-sequence
+  "The empty OSC-0 that releases the title back to the shell's default; most
+  terminals re-derive it at the next prompt. Emitted on the way out, so a TUI
+  that set a title does not leave one stuck on the operator's tab."
+  []
+  (str esc "]0;" st))
+
+(defn set-title!
+  "Set the terminal's tab and window title. No-op when stdout is not a tty,
+  where there is no terminal to title."
+  [title]
+  (when (pos? (c/isatty 1))
+    (emit! (title-sequence title)))
+  nil)
+
+(defn reset-title!
+  "Release the tab and window title back to the shell's default. No-op when
+  stdout is not a tty."
+  []
+  (when (pos? (c/isatty 1))
+    (emit! (reset-title-sequence)))
+  nil)
