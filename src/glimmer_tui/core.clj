@@ -361,6 +361,18 @@
           (activate! wid)))
       (:id n))))
 
+(defn control-at?
+  "Whether a focusable widget — a button, a fold header, a field, a list —
+  covers the cell (x, y) in the laid-out frame. An :on-mouse handler wiring text
+  selection asks this before claiming a plain press: the loop's click! focuses
+  and activates whatever is under the pointer, so a handler that claimed every
+  press would swallow clicks on controls. False with nothing mounted or before
+  the first frame."
+  [x y]
+  (boolean
+    (when-let [tree (:tree @app)]
+      (w/hit tree x y))))
+
 (defn scroll!
   "Scroll whatever scroll container covers the cell (x, y) by `lines`. Returns
   true when something moved."

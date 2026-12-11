@@ -83,6 +83,19 @@
       (is (nil? (tui/click! 3 5)))
       (is (nil? @hit)))))
 
+(deftest control-at?-finds-the-control-under-the-pointer
+  ;; An :on-mouse handler wiring text selection asks this before claiming a
+  ;; plain press: the loop's click! owns presses over controls, so a handler
+  ;; that claimed every press would swallow clicks on buttons and fold headers.
+  ;; The claim contract itself is unchanged — a claim still stops the loop.
+  (let [app (fn [] [:vbox {}
+                     [:button {:label "one"}]
+                     [:button {:label "two" :autofocus true}]])
+        _ (session app)]
+    (is (tui/control-at? 3 1) "the button under the cell")
+    (is (not (tui/control-at? 3 5)) "dead space is not a control")
+    (is (not (tui/control-at? 99 99)) "off-screen is not a control")))
+
 (deftest typing-into-an-entry-drives-the-component
   (let [draft (r/atom "")
         app (fn [] [:vbox {}
