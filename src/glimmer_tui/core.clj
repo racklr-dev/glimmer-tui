@@ -693,14 +693,18 @@
                    the gestures the loop does not know: click-on-release, text
                    selection, drag-to-scroll. Faults in it reach :on-error under
                    the :mouse phase and read as unclaimed.
+    :mouse?        boolean (default true). When false, mouse reporting is not
+                   enabled, so the terminal keeps its native drag-select and
+                   clipboard shortcuts; keyboard focus and scrolling are the
+                   input path. No mouse events are decoded while it is off.
 
   The terminal is restored in a finally, so a handler that throws still leaves a
   usable shell behind."
   [opts mount-root!]
-  (let [{:keys [tick-ms paste-timeout-ms auto-quit-ms quit-keys on-error on-mouse]
+  (let [{:keys [tick-ms paste-timeout-ms auto-quit-ms quit-keys on-error on-mouse mouse?]
          :or {tick-ms 30 paste-timeout-ms default-paste-timeout-ms
-              quit-keys #{"ctrl+c" "ctrl+q"}}} opts
-        win (curses/start!)
+              quit-keys #{"ctrl+c" "ctrl+q"} mouse? true}} opts
+        win (curses/start! {:mouse? mouse?})
         screen (curses/ncurses-screen win)
         root (w/node :window {})]
     (try
