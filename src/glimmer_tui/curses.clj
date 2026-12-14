@@ -196,6 +196,16 @@
 (def ^:private mouse-mode-on term/mouse-tracking-on) ; buttons, drag, SGR
 (def ^:private mouse-mode-off term/mouse-tracking-off)
 
+(defn escape-delay
+  "How long, in ms, ncurses should wait for the bytes after an ESC. 10, which
+  is tmux's default, unless ESCDELAY is set: initscr has already read a
+  person's own value, and someone on a link slow enough to split a sequence
+  needs their longer wait kept. An empty ESCDELAY counts as unset: ncurses
+  ignores it and falls back to its own 1000."
+  [env]
+  (let [v (get env "ESCDELAY")]
+    (when (or (nil? v) (= "" v)) 10)))
+
 (defn- emit!
   "Write `s` straight to fd 1, around ncurses rather than through it. Delegates
   to glimmer-tui.terminal, which sizes the write by UTF-8 bytes."
@@ -237,6 +247,8 @@
       (c/nonl)                     ; keep Return distinguishable from newline
       (c/keypad win 1)             ; decode arrows, F-keys, KEY_RESIZE
       (c/notimeout win 0)          ; use the escape-sequence timer for ESC
+      (when-let [ms (escape-delay (System/getenv))]
+        (c/set-escdelay ms))       ; a lone Escape is a key, not a second of doubt
       (c/curs-set 0)
       (c/leaveok win 1)
       (when (c/has-colors)

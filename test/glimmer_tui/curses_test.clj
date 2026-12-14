@@ -161,3 +161,12 @@
         (scr/put! scr 0 3 "cd" nil)
         (is (= ["" "" "" "cd"] (scr/lines scr))
             "clear! at the new geometry rebuilds the lane")))))
+(deftest escape-delay-is-short-unless-a-person-set-one
+  (is (= 10 (curses/escape-delay {}))
+      "a terminal writes a sequence in one go, so 10 ms is all a lone Escape costs")
+  (is (= 10 (curses/escape-delay {"TERM" "xterm-256color"}))
+      "an unrelated variable changes nothing")
+  (is (= 10 (curses/escape-delay {"ESCDELAY" ""}))
+      "an empty one is ignored by ncurses, so it is no wait of the person's")
+  (is (nil? (curses/escape-delay {"ESCDELAY" "2500"}))
+      "ESCDELAY in the environment means initscr read a value worth keeping"))
