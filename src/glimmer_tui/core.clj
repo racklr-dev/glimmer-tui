@@ -61,6 +61,28 @@
 ;; handling is all there is.
 (defonce ^:private mouse-handler (atom nil))
 
+;; The selection wash: [y from to] screen-cell triples (the shape
+;; glimmer-tui.selection/mark-spans answers) that the next paint lays under the
+;; :selected tone. An app wiring pointer selection (see faraday.harness.mouse)
+;; sets these on every mouse event; [] clears the wash.
+(defonce ^:private selection-wash (atom []))
+
+(defn set-selection-spans!
+  "Set the selection wash and mark the frame dirty, so the loop repaints with
+  the wash folded in. The wash is re-applied by render! on EVERY frame, so a
+  mark survives the app's own redraws — the streaming card, the sampler —
+  instead of being wiped by them: that is what lets a selection stay visible
+  while the agent is thinking or working."
+  [spans]
+  (reset! selection-wash (vec (or spans [])))
+  (w/touch!))
+
+(defn selection-spans
+  "The wash the next frame paints: [y from to] screen-cell triples, [] when no
+  mark stands. Tests read this to assert what an :on-mouse handler pushed."
+  []
+  @selection-wash)
+
 (defn- guarded
   "Run `f`, handing a fault in `phase` to the app's :on-error instead of letting
   it end the loop. The handler sees the throwable and the phase (:key, :mouse,
@@ -192,7 +214,8 @@
   ([root screen] (paint! root screen nil))
   ([root screen focus-id]
    (let [[cols rows] (scr/size screen)
-         ctx {:focus-id focus-id :bindings (bindings-for (w/snapshot root) focus-id)}]
+         ctx {:focus-id focus-id :bindings (bindings-for (w/snapshot root) focus-id)
+               :selection-spans @selection-wash}]
      (w/derive-state! root ctx)
      (let [tree (layout/layout (w/snapshot root) cols rows)]
        (render/render! screen tree ctx)
@@ -262,7 +285,7 @@
                        ring (w/focus-ring (focus-scope snap))
                        focus (resolve-focus snap ring (:focus-id @app))
                        binds (bindings-for snap focus)
-                       ctx {:focus-id focus :bindings binds}]
+                       ctx {:focus-id focus :bindings binds :selection-spans @selection-wash}]
                    ;; widgets that depend on the loop rather than on props (a
                    ;; help bar) get told before anything is measured, since it
                    ;; changes their size

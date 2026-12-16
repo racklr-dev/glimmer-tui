@@ -19,6 +19,7 @@
   Pure with respect to the tree — the only thing it mutates is the screen it was
   handed, which in the tests is an in-memory buffer."
   (:require [glimmer-tui.screen :as scr]
+            [glimmer-tui.theme :as theme]
             [glimmer-tui.widget :as w]))
 
 (defn intersect
@@ -130,6 +131,19 @@
         (when (= (:id o) (:focus-id ctx)) (reset! focus-vis vis))
         (doseq [c (:children o)]
           (paint! screen c vis ctx focus-vis))))
+    ;; The selection wash: the app's mark, as [y from to] screen-cell spans,
+    ;; painted last over the frame under the :selected tone. The row text is
+    ;; re-laid with the wash style over it (text-at reads what the screen
+    ;; shows, put! writes it back styled), so the marked text stays legible.
+    ;; Re-applied on every frame — that is what keeps a mark visible while the
+    ;; app redraws around it (a streaming card, a sampler tick).
+    (doseq [[y from to] (:selection-spans ctx)]
+      (when (and (integer? y) (integer? from) (integer? to) (<= 0 y (dec rows)))
+        (let [n (- (inc to) from)]
+          (when (pos? n)
+            (let [txt (scr/text-at screen from y n)]
+              (when (seq txt)
+                (scr/put! screen from y txt (theme/style-for-tone :selected))))))))
     ;; The caret is placed through the focused node's visible rect, so it hides
     ;; when that widget has scrolled out of view rather than parking on whatever
     ;; row its raw layout coords name.

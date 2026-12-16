@@ -859,3 +859,22 @@ one character per byte, so nothing typed is swallowed"
         screen {:lines (fn [] lines)}]
     (tui/attach! root screen)
     (is (= lines (tui/frame-lines)))))
+
+(deftest the-selection-wash-paints-and-clears
+  ;; The mark is painted by the render loop itself (render!'s :selection-spans
+  ;; ctx key), so it survives every repaint — a streaming card, a sampler tick —
+  ;; instead of being wiped by them. That is what lets a faraday selection stay
+  ;; visible while the agent is thinking or working, and stay after the release.
+  (let [{:keys [screen]} (session (fn [] [:vbox {:spacing 1}
+                                           [:label {:label "alpha beta"}]]))
+        marked-bg (fn [] (:bg (scr/style-at screen 0 0)))]
+    (tui/frame!)
+    (is (not= 4 (marked-bg)) "no wash before a mark is set")
+    (tui/set-selection-spans! [[0 0 3]])
+    (tui/frame!)
+    (is (= 4 (marked-bg)) "the mark's cells carry the :selected tone")
+    (is (= "alpha beta" (first (text screen))) "the wash keeps the row's text")
+    ;; a repaint with no mark clears it — and the text is still the frame's
+    (tui/set-selection-spans! [])
+    (tui/frame!)
+    (is (not= 4 (marked-bg)) "the wash is gone once the mark is cleared")))
